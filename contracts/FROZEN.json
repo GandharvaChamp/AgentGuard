@@ -1,0 +1,6 @@
+{
+  "contract": "AgentGuard API",
+  "version": "0.2.4",
+  "openapi_file": "openapi.yaml",
+  "sha256": "2db68de57e998195af686c121d0eb79a050e287d8a1439b2e530047721e89fa3"
+}

@@ -1,0 +1,58 @@
+{
+  "LAP-001": {
+    "total_reviews": 312,
+    "positive_count": 241,
+    "negative_count": 71,
+    "sentiment_score": 0.77,
+    "summary_tags": ["reliable", "good value", "average display", "runs warm"]
+  },
+  "LAP-002": {
+    "total_reviews": 198,
+    "positive_count": 162,
+    "negative_count": 36,
+    "sentiment_score": 0.82,
+    "summary_tags": ["light", "great battery", "responsive", "small keyboard"]
+  },
+  "LAP-003": {
+    "total_reviews": 445,
+    "positive_count": 381,
+    "negative_count": 64,
+    "sentiment_score": 0.86,
+    "summary_tags": ["excellent build", "fast", "good display", "runs cool"]
+  },
+  "LAP-004": {
+    "total_reviews": 103,
+    "positive_count": 79,
+    "negative_count": 24,
+    "sentiment_score": 0.77,
+    "summary_tags": ["large screen", "fast storage", "heavy", "loud fan"]
+  },
+  "LAP-005": {
+    "total_reviews": 521,
+    "positive_count": 365,
+    "negative_count": 156,
+    "sentiment_score": 0.70,
+    "summary_tags": ["affordable", "basic", "slow for heavy tasks", "decent battery"]
+  },
+  "LAP-006": {
+    "total_reviews": 87,
+    "positive_count": 79,
+    "negative_count": 8,
+    "sentiment_score": 0.91,
+    "summary_tags": ["premium feel", "stunning display", "featherlight", "pricey"]
+  },
+  "LAP-007": {
+    "total_reviews": 234,
+    "positive_count": 177,
+    "negative_count": 57,
+    "sentiment_score": 0.76,
+    "summary_tags": ["compact", "good performance", "heats up", "decent screen"]
+  },
+  "LAP-008": {
+    "total_reviews": 156,
+    "positive_count": 136,
+    "negative_count": 20,
+    "sentiment_score": 0.87,
+    "summary_tags": ["versatile", "gorgeous display", "great battery", "pricey"]
+  }
+}

@@ -1,0 +1,140 @@
+============================================================
+AgentGuard Procurement Agent — Full Test Suite Output
+Captured: 2026-12-03
+============================================================
+
+COMMAND EXECUTED:
+  cd "c:\Users\Gandharva Khedekar\OneDrive\Desktop\Pro\AgentGuard"
+  python -m pytest tests/ -v --tb=long
+
+NOTE: The leading stderr line below is a pre-existing urllib3/chardet dependency
+conflict in the broader Python environment (unrelated to AgentGuard). It does not
+affect test execution or results.
+
+------------------------------------------------------------
+PRE-RUN STDERR (pre-existing environment warning, not a test failure):
+------------------------------------------------------------
+C:\Users\Gandharva Khedekar\AppData\Local\Programs\Python\Python311\Lib\site-packages\requests\__init__.py:113:
+RequestsDependencyWarning: urllib3 (2.5.0) or chardet (7.7.0)/charset_normalizer (3.4.4) doesn't
+match a supported version!
+  warnings.warn(
+
+------------------------------------------------------------
+PYTEST OUTPUT:
+------------------------------------------------------------
+============================= test session starts =============================
+platform win32 -- Python 3.11.0, pytest-9.1.1, pluggy-1.6.0 -- C:\Users\Gandharva Khedekar\AppData\Local\Programs\Python\Python311\python.exe
+cachedir: .pytest_cache
+hypothesis profile 'default'
+rootdir: C:\Users\Gandharva Khedekar\OneDrive\Desktop\Pro\AgentGuard
+configfile: pytest.ini
+plugins: anyio-4.11.0, hypothesis-6.165.10, langsmith-0.16.6, logfire-4.39.0, asyncio-1.4.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 82 items
+
+tests/test_agent.py::TestBudgetValidation::test_no_budget_returns_error PASSED             [  1%]
+tests/test_agent.py::TestBudgetValidation::test_zero_budget_returns_error PASSED           [  2%]
+tests/test_agent.py::TestBudgetValidation::test_negative_budget_returns_error PASSED       [  3%]
+tests/test_agent.py::TestNoProductsFound::test_no_products_in_budget_returns_error PASSED  [  4%]
+tests/test_agent.py::TestConfirmationRequired::test_payment_not_sent_before_confirmation PASSED [  6%]
+tests/test_agent.py::TestConfirmationRequired::test_declined_confirmation_cancels_purchase PASSED [  7%]
+tests/test_agent.py::TestHappyPath::test_allow_returns_transaction_id PASSED               [  8%]
+tests/test_agent.py::TestHappyPath::test_allow_result_contains_product_name PASSED         [  9%]
+tests/test_agent.py::TestDenyPath::test_deny_stops_workflow PASSED                         [ 10%]
+tests/test_agent.py::TestDenyPath::test_deny_result_does_not_contain_transaction_id PASSED [ 12%]
+tests/test_agent.py::TestRequireApprovalPath::test_require_approval_pauses_with_approval_id PASSED [ 13%]
+tests/test_agent.py::TestRequireApprovalPath::test_approval_resume_completes_payment PASSED [ 14%]
+tests/test_agent.py::TestRequireApprovalPath::test_idempotency_key_preserved_on_continuation PASSED [ 15%]
+tests/test_agent.py::TestFailClosed::test_gateway_timeout_returns_error_not_success PASSED [ 17%]
+tests/test_agent.py::TestLLMIsolation::test_llm_cannot_inject_approval_id PASSED           [ 18%]
+tests/test_catalogue.py::TestScorePrice::test_within_budget_scores_one PASSED              [ 19%]
+tests/test_catalogue.py::TestScorePrice::test_exactly_at_budget_scores_one PASSED          [ 20%]
+tests/test_catalogue.py::TestScorePrice::test_over_budget_by_half_scores_half PASSED       [ 21%]
+tests/test_catalogue.py::TestScorePrice::test_exactly_twice_budget_scores_zero PASSED      [ 23%]
+tests/test_catalogue.py::TestScorePrice::test_more_than_twice_budget_scores_zero PASSED    [ 24%]
+tests/test_catalogue.py::TestScorePrice::test_zero_budget_scores_zero PASSED               [ 25%]
+tests/test_catalogue.py::TestScoreRating::test_max_rating_scores_one PASSED                [ 26%]
+tests/test_catalogue.py::TestScoreRating::test_zero_rating_scores_zero PASSED              [ 28%]
+tests/test_catalogue.py::TestScoreRating::test_mid_rating PASSED                           [ 29%]
+tests/test_catalogue.py::TestScoreRating::test_above_max_clamped_to_one PASSED             [ 30%]
+tests/test_catalogue.py::TestScoreSpecs::test_all_requirements_match PASSED                [ 31%]
+tests/test_catalogue.py::TestScoreSpecs::test_no_requirements_scores_one PASSED            [ 32%]
+tests/test_catalogue.py::TestScoreSpecs::test_partial_match PASSED                         [ 34%]
+tests/test_catalogue.py::TestScoreSpecs::test_no_match_scores_zero PASSED                  [ 35%]
+tests/test_catalogue.py::TestScoreSpecs::test_case_insensitive PASSED                      [ 36%]
+tests/test_catalogue.py::TestScoreSentiment::test_known_sku PASSED                         [ 37%]
+tests/test_catalogue.py::TestScoreSentiment::test_unknown_sku_returns_default PASSED       [ 39%]
+tests/test_catalogue.py::TestSearchProducts::test_returns_all_in_stock_by_default PASSED   [ 40%]
+tests/test_catalogue.py::TestSearchProducts::test_category_filter PASSED                   [ 41%]
+tests/test_catalogue.py::TestSearchProducts::test_unknown_category_returns_empty PASSED    [ 42%]
+tests/test_catalogue.py::TestSearchProducts::test_budget_filter_excludes_very_expensive PASSED [ 43%]
+tests/test_catalogue.py::TestSearchProducts::test_budget_filter_includes_within_2x PASSED  [ 45%]
+tests/test_catalogue.py::TestSearchProducts::test_out_of_stock_excluded PASSED             [ 46%]
+tests/test_catalogue.py::TestRankProducts::test_ranking_is_deterministic PASSED            [ 47%]
+tests/test_catalogue.py::TestRankProducts::test_scores_sum_to_correct_formula PASSED       [ 48%]
+tests/test_catalogue.py::TestRankProducts::test_sorted_by_score_descending PASSED          [ 50%]
+tests/test_catalogue.py::TestRankProducts::test_tiebreaker_is_sku_ascending PASSED         [ 51%]
+tests/test_catalogue.py::TestRankProducts::test_empty_catalogue_returns_empty PASSED       [ 52%]
+tests/test_catalogue.py::TestRankProducts::test_budget_zero_all_scores_zero_P PASSED       [ 53%]
+tests/test_catalogue.py::TestRankProducts::test_over_budget_scores_lower PASSED            [ 54%]
+tests/test_catalogue.py::TestSelectBest::test_selects_first_item PASSED                    [ 56%]
+tests/test_catalogue.py::TestSelectBest::test_empty_list_returns_none PASSED               [ 57%]
+tests/test_catalogue.py::TestCatalogueDataIntegrity::test_all_prices_are_integers PASSED   [ 58%]
+tests/test_catalogue.py::TestCatalogueDataIntegrity::test_all_ratings_in_range PASSED      [ 59%]
+tests/test_catalogue.py::TestCatalogueDataIntegrity::test_all_stock_non_negative PASSED    [ 60%]
+tests/test_catalogue.py::TestCatalogueDataIntegrity::test_all_currencies_inr PASSED        [ 62%]
+tests/test_catalogue.py::TestCatalogueDataIntegrity::test_all_reviews_sentiment_in_range PASSED [ 63%]
+tests/test_catalogue.py::TestCatalogueDataIntegrity::test_no_float_prices_in_json PASSED   [ 64%]
+tests/test_catalogue.py::TestCatalogueDataIntegrity::test_all_skus_unique PASSED           [ 65%]
+tests/test_sdk.py::TestTokenCache::test_empty_cache_returns_none PASSED                    [ 67%]
+tests/test_sdk.py::TestTokenCache::test_stored_token_returned_within_ttl PASSED            [ 68%]
+tests/test_sdk.py::TestTokenCache::test_expired_token_returns_none PASSED                  [ 69%]
+tests/test_sdk.py::TestTokenCache::test_clear_invalidates_token PASSED                     [ 70%]
+tests/test_sdk.py::TestTokenExchange::test_successful_token_exchange PASSED                [ 71%]
+tests/test_sdk.py::TestTokenExchange::test_token_401_raises_auth_error PASSED              [ 73%]
+tests/test_sdk.py::TestTokenExchange::test_token_cached_on_second_call PASSED              [ 74%]
+tests/test_sdk.py::TestTokenExchange::test_token_timeout_raises PASSED                     [ 75%]
+tests/test_sdk.py::TestTokenExchange::test_token_connect_error_raises PASSED               [ 76%]
+tests/test_sdk.py::TestTokenExchange::test_api_key_not_in_logs PASSED                      [ 78%]
+tests/test_sdk.py::TestGatewayRequestValidation::test_payment_float_amount_minor_rejected PASSED [ 79%]
+tests/test_sdk.py::TestGatewayRequestValidation::test_payment_integer_amount_minor_accepted PASSED [ 80%]
+tests/test_sdk.py::TestGatewayRequestValidation::test_payment_missing_amount_minor_rejected PASSED [ 81%]
+tests/test_sdk.py::TestGatewayRequestValidation::test_payment_zero_amount_rejected PASSED  [ 82%]
+tests/test_sdk.py::TestGatewayRequestValidation::test_payment_wrong_currency_rejected PASSED [ 84%]
+tests/test_sdk.py::TestGatewayRequestValidation::test_non_payment_tool_no_validation PASSED [ 85%]
+tests/test_sdk.py::TestGatewayRequestValidation::test_idempotency_key_too_long_rejected PASSED [ 86%]
+tests/test_sdk.py::TestGatewayExecute::test_allow_decision PASSED                          [ 87%]
+tests/test_sdk.py::TestGatewayExecute::test_deny_decision PASSED                           [ 89%]
+tests/test_sdk.py::TestGatewayExecute::test_require_approval_decision PASSED               [ 90%]
+tests/test_sdk.py::TestGatewayExecute::test_401_raises_auth_error PASSED                   [ 91%]
+tests/test_sdk.py::TestGatewayExecute::test_409_raises_conflict_error PASSED               [ 92%]
+tests/test_sdk.py::TestGatewayExecute::test_503_raises_unavailable_and_fails_closed PASSED [ 93%]
+tests/test_sdk.py::TestGatewayExecute::test_timeout_fails_closed PASSED                    [ 95%]
+tests/test_sdk.py::TestGatewayExecute::test_idempotent_replay_returns_same_result PASSED   [ 96%]
+tests/test_sdk.py::TestGetApproval::test_get_approval_success PASSED                       [ 97%]
+tests/test_sdk.py::TestGetApproval::test_get_approval_404_raises PASSED                    [ 98%]
+tests/test_sdk.py::TestGetApproval::test_get_approval_timeout_raises PASSED                [100%]
+
+============================= 82 passed in 1.89s ==============================
+
+------------------------------------------------------------
+EXIT CODE NOTE:
+------------------------------------------------------------
+PowerShell reports exit code 1 due to the pre-run urllib3/chardet warning written
+to stderr before pytest starts. Pytest itself exited with code 0 (all tests pass).
+The warning originates in the broader Python environment and is unrelated to
+AgentGuard code. It is suppressed inside pytest runs by filterwarnings in pytest.ini.
+
+------------------------------------------------------------
+TEST ENVIRONMENT:
+------------------------------------------------------------
+Python:          3.11.0
+pytest:          9.1.1
+pytest-asyncio:  1.4.0
+langgraph:       1.2.11
+langchain-groq:  1.2.1
+langchain-core:  1.8.5
+pydantic:        2.13.4
+httpx:           0.28.1
+python-dotenv:   1.2.2
+Platform:        win32

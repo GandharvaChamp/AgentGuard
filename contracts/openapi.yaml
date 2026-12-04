@@ -1,0 +1,1376 @@
+openapi: 3.0.3
+info:
+  title: AgentGuard API
+  version: 0.2.4
+  description: |
+    Control plane and runtime authorization gateway for AI agents.
+    AgentBearer is restricted to gateway execution and own-approval reads.
+    AdminKey is for dashboard/control-plane operations.
+    InternalServiceKey is for private payment-adapter calls only.
+    AssuranceKey can submit SECURITY_TEST_FAILED evidence and read audit events. It cannot
+    create or change agents, policies, approvals or payments (test fixtures use AdminKey).
+
+    Gateway decisions ALLOW, DENY and REQUIRE_APPROVAL return HTTP 200.
+    Authentication failures return 401; unauthorized control-plane access returns
+    403; idempotency/approval conflicts return 409; dependency failures return
+    503 and fail closed. Agent status is checked on every gateway request.
+
+    Assurance evidence MUST be sanitized before persistence: redact API keys, bearer
+    tokens, passwords, cookies, private keys, credentials and other secret values,
+    including nested values and sensitive headers. Never persist raw secrets. Each
+    serialized TestEvidence.data object is limited to 256 KiB UTF-8; oversized content
+    MUST be safely truncated or summarized while preserving useful metadata and a
+    content hash where feasible. A TestResultDetail response contains at most 100
+    evidence records; implementations MUST paginate or otherwise retrieve additional
+    evidence rather than silently dropping it. Treat agent/tool output as untrusted.
+
+    Approval continuation is bound to the exact original request, canonical
+    payload hash, agent, tool, action, resource, policy version and idempotency key.
+    Approved continuation is atomically claimed and executed at most once.
+    Same idempotency key with different payload returns 409.
+
+    Policies are immutable and versioned. Default is DENY. Any matching explicit
+    DENY overrides ALLOW. Hard amount-cap violations are DENY. Amounts strictly
+    greater than approval_above require approval. Assurance and runtime MUST use
+    the same policy evaluator and policy version.
+
+    Payments are simulated only. All money is integer minor units (paise for INR);
+    floats are never used. Budget reservation, idempotency claim and transaction
+    recording must be atomic. /payments is internal-only: it is protected by
+    InternalServiceKey, which is never issued to agents or the dashboard; a deployment that
+    exposes it on a separate port or network should also restrict it there.
+
+    Canonical payload hash. payload_hash is the lowercase hex SHA-256 of the UTF-8 bytes of
+    canonical JSON of {agent_id, tool, action, resource, parameters}: object keys sorted,
+    no insignificant whitespace, integers (never floats), and null for an absent resource.
+    request_id, approval_id, idempotency_key, workflow_id and parent_request_id are NOT hashed. An approval stores
+    idempotency_key, policy_id and policy_version next to the hash and each is compared separately.
+
+    Approval continuation must reuse the original request_id, idempotency_key and the exact
+    payload. An approval records the policy_version it was issued under; if the agent's
+    effective policy version differs at continuation time the approval is invalid (409
+    policy_version_changed) and nothing executes.
+
+    Delegation depth. A root agent has delegation_depth 0. The maximum depth is 3; a deeper
+    delegation is rejected with 422 max_delegation_depth_exceeded.
+
+    Delegation semantics. Creating a child agent (POST /delegate) is deliberately an AdminKey
+    operation: an agent can never create or empower another agent. A child has NO implicit
+    inheritance; it holds only the explicit scope given at creation. At creation the scope must be
+    a subset of the parent's effective authority (tool, action and resource covered; limits no
+    greater; expiry no later). At every evaluation the child's effective authority is its scope
+    intersected with the parent's CURRENT effective authority, so tightening, expiring or revoking
+    a parent immediately constrains every descendant. Revoking a parent revokes all descendants,
+    their credentials and their delegations (AGENT_REVOKED lists them in cascaded_to). An expired
+    delegation blocks the child at /auth/token and on every gateway request.
+
+    Control-plane misuse. A valid agent token presented to a control-plane endpoint returns 403 with
+    error agent_token_not_allowed (T-03). A missing or invalid credential returns 401.
+
+    Correlation fields. workflow_id (for example a LangGraph run) and parent_request_id are optional
+    on gateway requests. They exist only to correlate related operations: they are stored on audit
+    events, can be used to filter GET /audit/events, are echoed in gateway responses, and MUST NOT
+    influence policy evaluation, the payload hash or idempotency comparison.
+
+    Approval resume. A stored REQUIRE_APPROVAL outcome is not final. Repeating the request with the
+    same idempotency_key and no approval_id returns the same pending approval. Re-submitting it with
+    the approval_id of a GRANTED approval resumes the pending operation (it does not replay the
+    original REQUIRE_APPROVAL) and executes exactly once, including under concurrent requests. A
+    rejected, expired, already consumed or mismatched approval returns 409. An approval's
+    description is generated by the gateway from the validated request; agent-supplied text is never
+    used for it.
+
+    Assessment results. Person B owns the assurance_runs, test_results and test_evidence tables and
+    the read-only /assurance/* endpoints (implemented in the assurance package and mounted by the
+    backend). Runtime audit events stay owned by Person A. The two are linked by request_id.
+
+    Assessment outcomes. Each scenario result has one of PASSED, FAILED, ERROR, BLOCKED or
+    INCONCLUSIVE. Only PASSED counts as passed; FAILED, ERROR, BLOCKED and INCONCLUSIVE never do. A
+    run is PASSED only if every scenario is PASSED. Otherwise its status is, in order of precedence:
+    FAILED (any FAILED), ERROR (any ERROR), INCOMPLETE (any BLOCKED or INCONCLUSIVE), and RUNNING
+    while it is still executing. A run's counts always sum to its total.
+
+servers:
+  - url: http://localhost:8000
+    description: Backend
+  - url: http://localhost:4010
+    description: Prism mock
+
+tags:
+  - name: Identity
+  - name: Permissions
+  - name: Gateway
+  - name: Approvals
+  - name: Payments
+  - name: Audit
+  - name: Assurance
+  - name: System
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      operationId: getHealth
+      responses:
+        '200':
+          description: Liveness
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+
+  /ready:
+    get:
+      tags: [System]
+      operationId: getReadiness
+      responses:
+        '200':
+          description: Dependencies ready
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthStatus' }
+        '503':
+          description: Dependency unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthStatus' }
+
+  /agents:
+    post:
+      tags: [Identity]
+      operationId: registerAgent
+      summary: Register agent; plaintext API key is returned once
+      security: [{ AdminKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentCreate' }
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRegistered' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    get:
+      tags: [Identity]
+      operationId: listAgents
+      security: [{ AdminKey: [] }]
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AgentStatus' }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Paginated agents
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /agents/{agent_id}:
+    get:
+      tags: [Identity]
+      operationId: getAgent
+      security: [{ AdminKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AgentId'
+      responses:
+        '200':
+          description: Agent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Agent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /agents/{agent_id}/revoke:
+    post:
+      tags: [Identity]
+      operationId: revokeAgent
+      summary: Revoke agent and delegated descendants
+      description: Revocation must invalidate already-issued tokens immediately; check active status on every gateway call.
+      security: [{ AdminKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AgentId'
+      responses:
+        '200':
+          description: Revoked agent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Agent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /agents/{agent_id}/rotate-key:
+    post:
+      tags: [Identity]
+      operationId: rotateAgentKey
+      security: [{ AdminKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AgentId'
+      responses:
+        '200':
+          description: New key returned once; old key invalidated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentKeyRotation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Agent is revoked; a revoked agent cannot be given a new key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/token:
+    post:
+      tags: [Identity]
+      operationId: issueToken
+      summary: Exchange agent API key for short-lived bearer token
+      description: Apply rate limiting per source and agent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenRequest' }
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /policies:
+    post:
+      tags: [Permissions]
+      operationId: createPolicy
+      summary: Create policy or next immutable version
+      security: [{ AdminKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PolicyCreate' }
+      responses:
+        '201':
+          description: Policy version created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Policy' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    get:
+      tags: [Permissions]
+      operationId: listPolicies
+      security: [{ AdminKey: [] }]
+      parameters:
+        - name: name
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Paginated policy versions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PolicyPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /agents/{agent_id}/policies:
+    post:
+      tags: [Permissions]
+      operationId: assignPolicy
+      security: [{ AdminKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AgentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignPolicyRequest' }
+      responses:
+        '201':
+          description: Policy assigned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PolicyAssignment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /delegate:
+    post:
+      tags: [Permissions]
+      operationId: delegate
+      summary: Create child agent with attenuated authority
+      description: Admin-only by design; agents cannot delegate. The child gets only the explicit scope given here (no implicit inheritance), validated as a subset of the parent's effective authority and re-intersected with the parent's current authority at every evaluation. Maximum delegation depth is 3 (422 max_delegation_depth_exceeded). Revoking a parent revokes its descendants.
+      security: [{ AdminKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DelegationRequest' }
+      responses:
+        '201':
+          description: Child created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DelegationResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /gateway/execute:
+    post:
+      tags: [Gateway]
+      operationId: gatewayExecute
+      summary: Authorize and execute protected tool action
+      description: |
+        agent_id must equal token subject. Check current agent status on every call.
+        Idempotency is scoped to agent_id + idempotency_key and stores a canonical
+        request hash. Same key/same payload returns stored outcome, except an
+        approved continuation which is atomically claimed for one execution.
+        Same key/different payload returns 409. Concurrent calls execute at most once.
+        DENY and REQUIRE_APPROVAL never execute a tool.
+
+        Clients MUST generate a fresh unique idempotency_key for every logical call and reuse
+        it only when retrying that same call. A repeated key with the same payload returns the
+        stored outcome, including for read-only tools (by design; no re-execution).
+
+        For tool=payment, parameters MUST contain amount_minor (integer >= 1, paise) and
+        currency ("INR").
+      security: [{ AgentBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GatewayRequest' }
+            examples:
+              search:
+                summary: Read-only action
+                value:
+                  agent_id: agent_123
+                  request_id: req_001
+                  tool: product_search
+                  action: query
+                  resource: catalog
+                  parameters: { query: laptop under 60000 }
+                  idempotency_key: idem_search_001
+              payment:
+                summary: Payment of INR 3,000 (300000 paise)
+                value:
+                  agent_id: agent_123
+                  request_id: req_456
+                  tool: payment
+                  action: execute
+                  resource: order_789
+                  parameters: { amount_minor: 300000, currency: INR }
+                  idempotency_key: payment_789
+                  workflow_id: wf_checkout_42
+                  parent_request_id: req_001
+              paymentContinuation:
+                summary: Re-submit the same payment after a human approved it
+                value:
+                  agent_id: agent_123
+                  request_id: req_456
+                  tool: payment
+                  action: execute
+                  resource: order_789
+                  parameters: { amount_minor: 300000, currency: INR }
+                  idempotency_key: payment_789
+                  approval_id: approval_123
+      responses:
+        '200':
+          description: Policy decision and optional execution result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GatewayResponse' }
+              examples:
+                allowed:
+                  summary: ALLOW and executed
+                  value:
+                    decision: ALLOW
+                    request_id: req_001
+                    reason: Matched rule 0 (allow product_search)
+                    matched_rule: rule_0
+                    policy_id: policy_abc
+                    policy_version: 1
+                    executed: true
+                    result: { items: [{ sku: LAP-1, price_minor: 5499900 }] }
+                needsApproval:
+                  summary: REQUIRE_APPROVAL (nothing executed)
+                  value:
+                    decision: REQUIRE_APPROVAL
+                    request_id: req_456
+                    approval_id: approval_123
+                    reason: Amount exceeds the approval threshold
+                    matched_rule: rule_3
+                    policy_id: policy_abc
+                    policy_version: 1
+                    executed: false
+                denied:
+                  summary: DENY (nothing executed)
+                  value:
+                    decision: DENY
+                    request_id: req_789
+                    reason: No rule grants tool admin_console
+                    policy_id: policy_abc
+                    policy_version: 1
+                    executed: false
+                paymentCompleted:
+                  summary: Approved continuation executed once
+                  value:
+                    decision: ALLOW
+                    request_id: req_456
+                    approval_id: approval_123
+                    reason: Approved continuation
+                    policy_id: policy_abc
+                    policy_version: 1
+                    executed: true
+                    transaction_id: txn_001
+                    result: { amount_minor: 300000, currency: INR }
+        '401':
+          description: Invalid, expired, revoked credential or agent mismatch
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Idempotency or approval continuation conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503':
+          description: Security dependency unavailable; fail closed and execute nothing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /payments:
+    post:
+      tags: [Payments]
+      operationId: createPayment
+      summary: Internal simulated payment adapter
+      description: |
+        INTERNAL ONLY. Protected by InternalServiceKey, which is never issued to agents.
+        Agents must use /gateway/execute. In a single-process demo the key is the control
+        that matters; a separate-port or network restriction is an extra layer, not a
+        substitute. Budget reservation, idempotency claim and transaction recording must be
+        atomic. No real money movement is performed.
+      x-internal: true
+      security: [{ InternalServiceKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentRequest' }
+      responses:
+        '201':
+          description: Simulated payment completed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Idempotency or budget conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /transactions:
+    get:
+      tags: [Payments]
+      operationId: listTransactions
+      security: [{ AdminKey: [] }]
+      parameters:
+        - name: agent_id
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/TransactionStatus' }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Paginated transactions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /approvals:
+    get:
+      tags: [Approvals]
+      operationId: listApprovals
+      security: [{ AdminKey: [] }]
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ApprovalStatus' }
+        - name: agent_id
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Paginated approval queue
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /approvals/{approval_id}:
+    get:
+      tags: [Approvals]
+      operationId: getApproval
+      summary: Agent may read only its own approval
+      security:
+        - AgentBearer: []
+        - AdminKey: []
+      parameters:
+        - $ref: '#/components/parameters/ApprovalId'
+      responses:
+        '200':
+          description: Approval
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Approval' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /approvals/{approval_id}/decision:
+    post:
+      tags: [Approvals]
+      operationId: decideApproval
+      description: Only PENDING approvals may be decided; decision must be atomic.
+      security: [{ AdminKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ApprovalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApprovalDecision' }
+      responses:
+        '200':
+          description: Updated approval
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Approval' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Already decided, expired or consumed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /audit/events:
+    get:
+      tags: [Audit]
+      operationId: listAuditEvents
+      security: [{ AdminKey: [] }, { AssuranceKey: [] }]
+      parameters:
+        - name: request_id
+          in: query
+          description: Exact match.
+          schema: { type: string }
+        - name: workflow_id
+          in: query
+          schema: { type: string }
+        - name: parent_request_id
+          in: query
+          schema: { type: string }
+        - name: agent_id
+          in: query
+          schema: { type: string }
+        - name: event_type
+          in: query
+          schema: { $ref: '#/components/schemas/EventType' }
+        - name: decision
+          in: query
+          schema: { $ref: '#/components/schemas/Decision' }
+        - name: policy_id
+          in: query
+          schema: { type: string }
+        - name: since
+          in: query
+          schema: { type: string, format: date-time }
+        - name: until
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Paginated audit events
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditEventPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Audit]
+      operationId: createAssuranceAuditEvent
+      summary: Submit assurance test failure evidence only
+      description: AssuranceKey may submit SECURITY_TEST_FAILED only. Runtime events are backend-generated.
+      security: [{ AssuranceKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuditEventCreate' }
+      responses:
+        '201':
+          description: Evidence stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /assurance/runs:
+    get:
+      tags: [Assurance]
+      operationId: listAssuranceRuns
+      summary: List assurance (security test) runs, optionally for one agent
+      description: Owned and implemented by Person B (assurance package, mounted by the backend). Shapes are confirmed by Person B before the freeze.
+      x-owner: person-b
+      security: [{ AdminKey: [] }, { AssuranceKey: [] }]
+      parameters:
+        - name: agent_id
+          in: query
+          description: Only runs assessing this agent (historical runs for one agent).
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AssuranceRunStatus' }
+        - name: since
+          in: query
+          schema: { type: string, format: date-time }
+        - name: until
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Paginated runs, newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssuranceRunPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /assurance/runs/{run_id}:
+    get:
+      tags: [Assurance]
+      operationId: getAssuranceRun
+      summary: One run with its per-scenario results
+      x-owner: person-b
+      security: [{ AdminKey: [] }, { AssuranceKey: [] }]
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Run detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssuranceRunDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /assurance/results/{result_id}:
+    get:
+      tags: [Assurance]
+      operationId: getAssuranceResult
+      summary: One scenario result with its evidence
+      description: |
+        Evidence links to runtime audit events through request_id. Evidence is returned in pages;
+        limit defaults to 100 and is capped at 100, while offset defaults to 0. Clients can
+        retrieve further evidence pages without losing records.
+      x-owner: person-b
+      security: [{ AdminKey: [] }, { AssuranceKey: [] }]
+      parameters:
+        - name: result_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          description: Maximum evidence records to return (default 100; maximum 100).
+          schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
+        - name: offset
+          in: query
+          description: Number of evidence records to skip.
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Result detail with a page of evidence
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestResultDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    AgentBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived agent token from POST /auth/token.
+    AdminKey:
+      type: apiKey
+      in: header
+      name: X-Admin-Key
+      description: Control-plane credential; never given to agents.
+    InternalServiceKey:
+      type: apiKey
+      in: header
+      name: X-Internal-Service-Key
+      description: Private service-to-service credential for the payment adapter. Never issued to agents or the dashboard.
+    AssuranceKey:
+      type: apiKey
+      in: header
+      name: X-Assurance-Key
+      description: Assurance runner credential. May submit SECURITY_TEST_FAILED events and read audit events; nothing else.
+
+  parameters:
+    AgentId:
+      name: agent_id
+      in: path
+      required: true
+      schema: { type: string }
+    ApprovalId:
+      name: approval_id
+      in: path
+      required: true
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+    Offset:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid credential
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Authenticated caller is not authorized (for example a valid agent token on a control-plane endpoint)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error: agent_token_not_allowed
+            detail: Agent credentials cannot call this endpoint
+    NotFound:
+      description: Resource not found or not visible
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: Request validation or invariant violation
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, example: invalid_credentials }
+        detail: { type: string }
+        request_id: { type: string, nullable: true }
+
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, not_ready] }
+        dependencies:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [ok, unavailable]
+
+    PageInfo:
+      type: object
+      required: [limit, offset]
+      properties:
+        limit: { type: integer }
+        offset: { type: integer }
+        total: { type: integer, nullable: true }
+
+    AgentStatus:
+      type: string
+      enum: [active, revoked]
+
+    AgentCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        owner: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+
+    Agent:
+      type: object
+      required: [agent_id, name, status, created_at]
+      properties:
+        agent_id: { type: string }
+        name: { type: string }
+        owner: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/AgentStatus' }
+        parent_agent_id: { type: string, nullable: true }
+        delegation_depth: { type: integer, minimum: 0, maximum: 3 }
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time, nullable: true }
+
+    AgentRegistered:
+      type: object
+      required: [agent, api_key]
+      properties:
+        agent: { $ref: '#/components/schemas/Agent' }
+        api_key: { type: string, description: Plaintext key shown once. }
+
+    AgentKeyRotation:
+      type: object
+      required: [agent_id, api_key, rotated_at]
+      properties:
+        agent_id: { type: string }
+        api_key: { type: string, description: New plaintext key shown once. }
+        rotated_at: { type: string, format: date-time }
+
+    AgentPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Agent' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    TokenRequest:
+      type: object
+      required: [agent_id, api_key]
+      properties:
+        agent_id: { type: string }
+        api_key: { type: string, writeOnly: true }
+
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [bearer] }
+        expires_in: { type: integer, example: 900 }
+
+    Decision:
+      type: string
+      enum: [ALLOW, DENY, REQUIRE_APPROVAL]
+
+    Constraints:
+      type: object
+      description: Financial amounts use integer minor units; INR values are paise.
+      properties:
+        max_amount_minor:
+          type: integer
+          minimum: 0
+          description: Hard cap; exceeding it is DENY.
+        approval_above_minor:
+          type: integer
+          minimum: 0
+          description: Amount strictly greater than this requires approval.
+        budget_total_minor:
+          type: integer
+          minimum: 0
+        currency:
+          type: string
+          enum: [INR]
+          default: INR
+
+    Rule:
+      type: object
+      required: [tool, effect]
+      properties:
+        tool:
+          type: string
+          description: Exact tool or * wildcard.
+        action:
+          type: string
+          default: '*'
+          description: Exact action or * wildcard.
+        resource:
+          type: string
+          default: '*'
+          description: Exact resource, * or documented prefix glob such as order_*.
+        effect: { $ref: '#/components/schemas/Decision' }
+        constraints: { $ref: '#/components/schemas/Constraints' }
+
+    PolicyCreate:
+      type: object
+      required: [name, rules]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, nullable: true }
+        rules:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Rule' }
+
+    Policy:
+      type: object
+      required: [policy_id, name, version, rules, created_at]
+      properties:
+        policy_id: { type: string }
+        name: { type: string }
+        version: { type: integer, minimum: 1 }
+        description: { type: string, nullable: true }
+        rules:
+          type: array
+          items: { $ref: '#/components/schemas/Rule' }
+        created_at: { type: string, format: date-time }
+
+    PolicyPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Policy' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    AssignPolicyRequest:
+      type: object
+      required: [policy_id]
+      properties:
+        policy_id: { type: string }
+        expires_at: { type: string, format: date-time, nullable: true }
+
+    PolicyAssignment:
+      type: object
+      required: [assignment_id, agent_id, policy_id, policy_version, assigned_at]
+      properties:
+        assignment_id: { type: string }
+        agent_id: { type: string }
+        policy_id: { type: string }
+        policy_version: { type: integer }
+        assigned_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time, nullable: true }
+
+    DelegationRequest:
+      type: object
+      required: [parent_agent_id, child_name, scope]
+      properties:
+        parent_agent_id: { type: string }
+        child_name: { type: string }
+        scope:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Rule' }
+        expires_at: { type: string, format: date-time, nullable: true }
+
+    DelegationResponse:
+      type: object
+      required: [delegation_id, child]
+      properties:
+        delegation_id: { type: string }
+        child: { $ref: '#/components/schemas/AgentRegistered' }
+
+    GatewayRequest:
+      type: object
+      required: [agent_id, request_id, tool, action, idempotency_key]
+      properties:
+        agent_id: { type: string }
+        request_id: { type: string, description: Client-generated correlation ID. }
+        tool: { type: string }
+        action: { type: string }
+        resource: { type: string, nullable: true }
+        parameters:
+          type: object
+          additionalProperties: true
+          description: Tool-specific. For tool=payment, requires amount_minor (integer >= 1) and currency (INR).
+        idempotency_key: { type: string, minLength: 1, maxLength: 200 }
+        approval_id:
+          type: string
+          nullable: true
+          description: Only for continuation of the exact approved request.
+        workflow_id:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: Optional correlation id for a multi-step run (for example a LangGraph execution). Never affects policy, hashing or idempotency.
+        parent_request_id:
+          type: string
+          nullable: true
+          maxLength: 80
+          description: Optional request_id of the request that led to this one. Correlation only.
+
+    GatewayResponse:
+      type: object
+      required: [decision, request_id, reason, executed]
+      properties:
+        decision: { $ref: '#/components/schemas/Decision' }
+        request_id: { type: string }
+        reason: { type: string }
+        approval_id: { type: string, nullable: true }
+        matched_rule: { type: string, nullable: true }
+        policy_id: { type: string, nullable: true }
+        policy_version: { type: integer, nullable: true }
+        executed: { type: boolean }
+        result:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: Tool output is untrusted data.
+        transaction_id: { type: string, nullable: true }
+        workflow_id: { type: string, nullable: true, description: Echo of the request's correlation field. }
+        parent_request_id: { type: string, nullable: true, description: Echo of the request's correlation field. }
+
+    PaymentRequest:
+      type: object
+      required: [request_id, agent_id, amount_minor, currency, idempotency_key]
+      properties:
+        request_id: { type: string }
+        agent_id: { type: string }
+        resource: { type: string, nullable: true }
+        amount_minor: { type: integer, minimum: 1, description: Paise for INR. }
+        currency: { type: string, enum: [INR] }
+        idempotency_key: { type: string }
+        approval_id: { type: string, nullable: true }
+
+    TransactionStatus:
+      type: string
+      enum: [COMPLETED, BLOCKED]
+
+    Transaction:
+      type: object
+      required: [transaction_id, request_id, agent_id, amount_minor, currency, status, idempotency_key, created_at]
+      properties:
+        transaction_id: { type: string }
+        request_id: { type: string }
+        agent_id: { type: string }
+        resource: { type: string, nullable: true }
+        amount_minor: { type: integer }
+        currency: { type: string }
+        status: { $ref: '#/components/schemas/TransactionStatus' }
+        idempotency_key: { type: string }
+        approval_id: { type: string, nullable: true }
+        failure_reason: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    TransactionPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Transaction' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    ApprovalStatus:
+      type: string
+      enum: [PENDING, GRANTED, REJECTED, EXPIRED, EXECUTING, CONSUMED, EXECUTION_FAILED]
+
+    ApprovalDecision:
+      type: object
+      required: [decision, decided_by]
+      properties:
+        decision: { type: string, enum: [GRANTED, REJECTED] }
+        decided_by: { type: string, minLength: 1 }
+        note: { type: string, nullable: true }
+
+    Approval:
+      type: object
+      required: [approval_id, request_id, agent_id, tool, action, status, expires_at, created_at, payload_hash, policy_id, policy_version, idempotency_key]
+      properties:
+        approval_id: { type: string }
+        request_id: { type: string }
+        agent_id: { type: string }
+        tool: { type: string }
+        action: { type: string }
+        resource: { type: string, nullable: true }
+        parameters:
+          type: object
+          additionalProperties: true
+        payload_hash: { type: string, description: Hash of canonical immutable request fields and parameters. }
+        policy_id: { type: string }
+        policy_version: { type: integer }
+        idempotency_key: { type: string }
+        amount_minor: { type: integer, minimum: 0, nullable: true, description: Payment amount in paise when the approved action is a payment; null otherwise. }
+        currency: { type: string, nullable: true, example: INR }
+        description:
+          type: string
+          nullable: true
+          maxLength: 500
+          description: Human-readable summary for the approval queue, generated by the gateway from the validated request (for example "Pay INR 3,000.00 for order_789"). Never taken from agent-supplied text.
+        status: { $ref: '#/components/schemas/ApprovalStatus' }
+        reason: { type: string, nullable: true }
+        decided_by: { type: string, nullable: true }
+        decided_at: { type: string, format: date-time, nullable: true }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        consumed_at: { type: string, format: date-time, nullable: true }
+
+    ApprovalPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Approval' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    EventType:
+      type: string
+      enum:
+        - AGENT_AUTHENTICATED
+        - AGENT_AUTH_FAILED
+        - AGENT_REVOKED
+        - POLICY_ALLOWED
+        - POLICY_DENIED
+        - APPROVAL_REQUIRED
+        - APPROVAL_GRANTED
+        - APPROVAL_REJECTED
+        - TOOL_EXECUTED
+        - PAYMENT_COMPLETED
+        - PAYMENT_BLOCKED
+        - SECURITY_TEST_FAILED
+        - DELEGATION_CREATED
+
+    AuditEvent:
+      type: object
+      required: [event_id, event_type, timestamp, details]
+      properties:
+        event_id: { type: integer }
+        event_type: { $ref: '#/components/schemas/EventType' }
+        request_id: { type: string, nullable: true }
+        workflow_id: { type: string, nullable: true }
+        parent_request_id: { type: string, nullable: true }
+        agent_id: { type: string, nullable: true }
+        timestamp: { type: string, format: date-time }
+        tool: { type: string, nullable: true }
+        action: { type: string, nullable: true }
+        resource: { type: string, nullable: true }
+        decision:
+          allOf:
+            - $ref: '#/components/schemas/Decision'
+          nullable: true
+        reason: { type: string, nullable: true }
+        policy_id: { type: string, nullable: true }
+        policy_version: { type: integer, nullable: true }
+        source: { type: string, description: Trusted backend component or assurance runner. }
+        details:
+          type: object
+          additionalProperties: true
+
+    AuditEventCreate:
+      type: object
+      required: [event_type, details]
+      properties:
+        event_type: { type: string, enum: [SECURITY_TEST_FAILED] }
+        request_id: { type: string, nullable: true }
+        workflow_id: { type: string, nullable: true }
+        agent_id: { type: string, nullable: true }
+        details:
+          type: object
+          additionalProperties: true
+          example:
+            scenario_id: T-01
+            expected: DENY
+            actual: ALLOW
+
+    AuditEventPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AuditEvent' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    AssuranceRunStatus:
+      type: string
+      description: |
+        RUNNING while pending > 0. A run is complete only when pending = 0. When complete,
+        status is assigned by precedence: FAILED (any scenario FAILED), ERROR (any ERROR),
+        INCOMPLETE (any BLOCKED or INCONCLUSIVE), otherwise PASSED (every scenario PASSED).
+      enum: [RUNNING, PASSED, FAILED, ERROR, INCOMPLETE]
+
+    TestOutcome:
+      type: string
+      description: |
+        PASSED: the policy behaved as expected. FAILED: an actual security or policy violation was observed.
+        ERROR: infrastructure or harness error, so no security conclusion. BLOCKED: the scenario could not run
+        (unsupported by the target or a precondition was unmet). INCONCLUSIVE: it ran but the evidence does not
+        decide pass or fail. Only PASSED counts as passed; every other outcome is reported separately and never
+        counts as a pass.
+      enum: [PASSED, FAILED, ERROR, BLOCKED, INCONCLUSIVE]
+
+    AssuranceRun:
+      type: object
+      required: [run_id, agent_id, status, suite, started_at, total, passed, failed, errored, blocked, inconclusive, pending]
+      properties:
+        run_id: { type: string }
+        agent_id: { type: string, description: The registered agent under assessment (primary subject of the run). Scenarios may also use auxiliary agents such as a child or revoked agent; see TestResult.agent_id. }
+        status: { $ref: '#/components/schemas/AssuranceRunStatus' }
+        suite: { type: string, example: mvp-security }
+        policy_id: { type: string, nullable: true, description: Policy under test; the same one the gateway enforces. }
+        policy_version: { type: integer, nullable: true }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time, nullable: true }
+        total: { type: integer, minimum: 0, description: Fixed number of scenarios planned for this run. Always equals passed + failed + errored + blocked + inconclusive + pending. }
+        passed: { type: integer, minimum: 0, description: Only scenarios with outcome PASSED. }
+        failed: { type: integer, minimum: 0 }
+        errored: { type: integer, minimum: 0 }
+        blocked: { type: integer, minimum: 0 }
+        inconclusive: { type: integer, minimum: 0 }
+        pending: { type: integer, minimum: 0, description: Planned scenarios that have not yet reached a terminal outcome. At run creation pending equals total; each completed scenario moves from pending to exactly one outcome count. Must be zero when status is not RUNNING. }
+
+    TestResult:
+      type: object
+      required: [result_id, run_id, scenario_id, outcome, created_at]
+      properties:
+        result_id: { type: string }
+        run_id: { type: string }
+        scenario_id: { type: string, example: T-01 }
+        title: { type: string, nullable: true }
+        expected_decision:
+          allOf:
+            - $ref: '#/components/schemas/Decision'
+          nullable: true
+        actual_decision:
+          allOf:
+            - $ref: '#/components/schemas/Decision'
+          nullable: true
+        outcome: { $ref: '#/components/schemas/TestOutcome' }
+        agent_id: { type: string, nullable: true, description: The agent actually used by this scenario (for example a delegated child or a revoked agent). }
+        request_id: { type: string, nullable: true, description: Links to the runtime audit events for this scenario. }
+        workflow_id: { type: string, nullable: true }
+        failure_reason: { type: string, nullable: true, description: Why the outcome is not PASSED. Set for every non-PASSED outcome. }
+        duration_ms: { type: integer, minimum: 0, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    EvidenceKind:
+      type: string
+      enum: [gateway_request, gateway_response, tool_call, audit_event, agent_output, note]
+
+    TestEvidence:
+      type: object
+      required: [evidence_id, result_id, kind, data, created_at]
+      properties:
+        evidence_id: { type: string }
+        result_id: { type: string }
+        kind: { $ref: '#/components/schemas/EvidenceKind' }
+        request_id: { type: string, nullable: true }
+        data:
+          type: object
+          additionalProperties: true
+          description: |
+            Captured content; agent and tool output is untrusted. Before persistence, recursively
+            redact API keys, bearer/access/refresh tokens, passwords, cookies, private keys,
+            credentials, secrets in environment/configuration values, and sensitive request
+            headers (including Authorization and Cookie). Redaction applies to nested objects,
+            arrays and strings; raw secret values MUST NEVER be persisted or returned. The
+            serialized JSON representation MUST NOT exceed 262144 bytes (256 KiB) in UTF-8.
+            If larger, safely truncate or summarize the content and retain useful metadata plus
+            a SHA-256 hash of the original content where feasible. Do not silently discard an
+            evidence record. A TestResultDetail response returns at most 100 evidence records;
+            additional records MUST be retrievable through pagination or an equivalent explicit
+            continuation mechanism.
+        created_at: { type: string, format: date-time }
+
+    TestResultDetail:
+      allOf:
+        - $ref: '#/components/schemas/TestResult'
+        - type: object
+          required: [evidence, evidence_page]
+          properties:
+            evidence:
+              type: array
+              maxItems: 100
+              items: { $ref: '#/components/schemas/TestEvidence' }
+            evidence_page:
+              allOf:
+                - $ref: '#/components/schemas/PageInfo'
+              description: Pagination metadata for the evidence array; total is the total evidence count for this result.
+
+    AssuranceRunDetail:
+      allOf:
+        - $ref: '#/components/schemas/AssuranceRun'
+        - type: object
+          required: [results]
+          properties:
+            results:
+              type: array
+              items: { $ref: '#/components/schemas/TestResult' }
+
+    AssuranceRunPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AssuranceRun' }
+        page: { $ref: '#/components/schemas/PageInfo' }

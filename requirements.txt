@@ -1,0 +1,24 @@
+# AgentGuard — Python dependencies
+# Install: pip install -r requirements.txt
+
+# LangGraph and LangChain
+langgraph>=1.0.0
+langchain-core>=1.0.0
+langchain-groq>=0.3.0
+
+# Groq SDK (used for direct token counting; langchain-groq wraps it)
+groq>=1.0.0
+
+# Pydantic v2
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+
+# Async HTTP client for SDK
+httpx>=0.27.0
+
+# Environment variable loading
+python-dotenv>=1.0.0
+
+# Testing
+pytest>=8.0.0
+pytest-asyncio>=0.23.0
