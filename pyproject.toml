@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentguard-sdk"
+version = "0.1.0"
+description = "Reusable Python SDK for the AgentGuard runtime authorization gateway (contract v0.2.4)"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "AgentGuard Team" }]
+requires-python = ">=3.10"
+keywords = ["agent-security", "authorization", "gateway", "policy", "ai-agents"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Security",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+    "httpx>=0.27.0",
+    "pydantic>=2.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+# The SDK lives in the top-level `sdk` package. (agent_demo and the backend
+# are workspace components, not part of this distribution.)
+[tool.setuptools]
+packages = ["sdk"]

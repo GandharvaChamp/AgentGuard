@@ -2,12 +2,13 @@
 
 **Contract version:** v0.2.4 (frozen)  
 **Last updated:** 2026-12-03  
-**Updated by:** Kiro (Module 1 — targeted fixes applied, 94/94 tests pass)
+**Updated by:** Kiro (Module 2 — SDK restructured; tests not yet run)
 
 **Related documents:**
 - [Repository Inspection Report](./REPOSITORY_INSPECTION_REPORT.md) — concise pre-implementation assessment
 - [Procurement Agent Implementation Report](./PROCUREMENT_AGENT_IMPLEMENTATION_REPORT.md) — full implementation and test verification report (pre-fix baseline: 82 tests)
 - [Raw Test Output](./PROCUREMENT_AGENT_TEST_OUTPUT.txt) — pytest terminal output at 82-test baseline
+- [SDK Module 2 Implementation Report](./SDK_MODULE2_IMPLEMENTATION_REPORT.md) — SDK package restructure (sync/async clients, config, retries, packaging)
 
 ---
 
@@ -310,7 +311,8 @@ None identified — the repository is clean with no conflicting or partial imple
 | **B-3: Procurement Agent (`agent_demo/agent.py`)** | 2026-12-03 | ✅ 15/15 tests pass |
 | **B-3a: Targeted fixes to `agent.py`** | 2026-12-03 | ✅ 27/27 tests pass (+12 regression tests) |
 | **B-4: Mock demonstration (`agent_demo/example_run.py`)** | 2026-12-03 | ✅ All 3 scenarios run |
-| **Total tests** | 2026-12-03 | ✅ **94/94 passed** |
+| **Module 2: SDK restructure (sync+async, config, retries, packaging)** | 2026-12-03 | ⚠️ Implemented, compile/smoke-verified only — **tests not yet run** (see SDK report) |
+| **Total tests** | 2026-12-03 (Module 1 baseline) | ✅ **94/94 passed** |
 
 ---
 
@@ -356,11 +358,11 @@ Not started. Requires a working backend from Person A before it can be implement
 
 | Test file | Tests | Status | Notes |
 |---|---|---|---|
-| `tests/test_sdk.py` | 28 | ✅ All pass | httpx.MockTransport; no backend needed |
-| `tests/test_catalogue.py` | 39 | ✅ All pass | Pure Python; no I/O needed |
-| `tests/test_agent.py` | 27 | ✅ All pass | Mocked LLM + MockTransport; +12 regression tests added |
+| `tests/test_sdk.py` | 28 | ⚠️ Pass at last run; **not re-run since Module 2 SDK restructure** | httpx.MockTransport; no backend needed |
+| `tests/test_catalogue.py` | 39 | ✅ All pass (last full run) | Pure Python; no I/O needed |
+| `tests/test_agent.py` | 27 | ⚠️ Pass at last run; approval-resume fixtures now stale (see next task) | Mocked LLM + MockTransport |
 | `tests/test.py` | — | Placeholder (empty) | Reserved for future integration tests |
-| **Total** | **94** | ✅ **94/94 passed** | Run: `python -m pytest tests/ -v` |
+| **Last full-suite run** | **94** | ✅ **94/94 passed** (before Module 2 restructure + agent.py hardening) | Run: `python -m pytest tests/ -v` |
 | E2E integration tests | — | ⬜ Blocked on backend | Requires Person A's live gateway |
 
 **Run command:** `python -m pytest tests/ -v`  
@@ -415,11 +417,17 @@ No files in `backend/`, `frontend/`, `assurance/`, or `contracts/` were modified
 
 **Person A — Task A-1: Backend foundation** (unblocked, not started)
 
-Person B's Module 1 is complete and all 82 tests pass using mocks. The next unblocked work is Person A's backend. Once Person A delivers a working `/auth/token` and `/gateway/execute`, Person B can run E2E integration tests against the live backend.
+Person B's Module 1 is complete and all 94 tests passed at its last full run (mock-based). Module 2 (SDK restructure) is implemented but its test suite has NOT been executed yet.
 
-**Person B — E2E integration tests** (blocked on Person A's backend)
+**Immediate next task (unblocked): verify Module 2**
 
-Write tests in `tests/test.py` or `tests/test_integration.py`:
+1. Fix the stale approval fixtures in `tests/test_agent.py` — mock `/approvals/...` responses must echo the captured `agent_id`, `idempotency_key`, and `amount_minor` from the gateway request (required by the Module 1 hardening guards).
+2. Run the full suite: `python -m pytest tests/ -v`. Expected: 94 existing tests pass (token timeout/connect tests now make 2 attempts by the new retry default; they still raise the same typed exceptions).
+3. Add `tests/test_sdk_module2.py`: sync-client mirror suite, `AgentGuardConfig.from_env`, `gateway_execute_strict` (DENY → PolicyDeniedError, REQUIRE_APPROVAL → ApprovalRequiredError), boolean `amount_minor` rejection, `ProtocolError` on malformed gateway responses, injected-client ownership (SDK must not close it), retry bounds (safe ops retried ≤ max_retries; gateway_execute never retried).
+
+**Then: Person A's backend** (blocks all E2E work)
+
+Once a working `/auth/token` and `/gateway/execute` exist, Person B can run E2E integration tests:
 - Register test agent and assign policy via AdminKey
 - Run agent against live backend: ALLOW, DENY, REQUIRE_APPROVAL paths
 - Verify idempotency_key reuse returns cached outcome

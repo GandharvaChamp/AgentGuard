@@ -16,6 +16,12 @@ pydantic-settings>=2.0.0
 # Async HTTP client for SDK
 httpx>=0.27.0
 
+# Assurance persistence & API (Modules 4 & 5)
+sqlalchemy>=2.0.0
+alembic>=1.13.0
+fastapi>=0.110.0
+aiosqlite>=0.20.0
+
 # Environment variable loading
 python-dotenv>=1.0.0
 

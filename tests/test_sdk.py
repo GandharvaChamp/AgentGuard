@@ -491,3 +491,257 @@ class TestGetApproval:
         async with _client_with_transport(t) as c:
             with pytest.raises(AgentGuardTimeoutError):
                 await c.get_approval("appr_001")
+
+
+# ---------------------------------------------------------------------------
+# Module 2 SDK coverage (sync client, config, strict, retries, protocol errors)
+# ---------------------------------------------------------------------------
+
+
+class TestSDKModule2:
+    def test_config_from_env_and_secret_not_reprd(self):
+        from sdk import AgentGuardConfig
+
+        cfg = AgentGuardConfig.from_env(
+            {
+                "AGENTGUARD_BASE_URL": "https://gw.example.internal",
+                "AGENTGUARD_AGENT_ID": "agent_env_1",
+                "AGENTGUARD_API_KEY": "ag_super_secret_key_value",
+                "AGENTGUARD_TIMEOUT": "12.5",
+                "AGENTGUARD_MAX_RETRIES": "2",
+            }
+        )
+        assert cfg.base_url == "https://gw.example.internal"
+        assert cfg.agent_id == "agent_env_1"
+        assert cfg.timeout_seconds == 12.5
+        assert cfg.max_retries == 2
+        assert cfg.max_attempts == 3
+        assert "ag_super_secret_key_value" not in repr(cfg)
+
+    def test_config_rejects_invalid_values(self):
+        from sdk import AgentGuardConfig
+
+        with pytest.raises(ValueError):
+            AgentGuardConfig(base_url="ftp://invalid")
+        with pytest.raises(ValueError):
+            AgentGuardConfig(timeout_seconds=0)
+        with pytest.raises(ValueError):
+            AgentGuardConfig(max_retries=6)
+
+    def test_sync_client_allow_and_approval_continuation(self):
+        from sdk import AgentGuard, AgentGuardConfig
+
+        captured: list[dict] = []
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            if req.url.path == "/auth/token":
+                return httpx.Response(
+                    200,
+                    content=json.dumps(_make_token_resp()).encode(),
+                    headers={"content-type": "application/json"},
+                )
+            if req.url.path == "/gateway/execute":
+                body = json.loads(req.content)
+                captured.append(body)
+                if len(captured) == 1:
+                    return httpx.Response(
+                        200,
+                        content=json.dumps(
+                            _make_gw_resp(
+                                "REQUIRE_APPROVAL",
+                                executed=False,
+                                approval_id="appr_sync_1",
+                            )
+                        ).encode(),
+                        headers={"content-type": "application/json"},
+                    )
+                return httpx.Response(
+                    200,
+                    content=json.dumps(
+                        _make_gw_resp("ALLOW", executed=True, transaction_id="txn_sync_1")
+                    ).encode(),
+                    headers={"content-type": "application/json"},
+                )
+            if req.url.path == "/approvals/appr_sync_1":
+                return httpx.Response(
+                    200,
+                    content=json.dumps(_make_approval("GRANTED")).encode(),
+                    headers={"content-type": "application/json"},
+                )
+            return httpx.Response(404, content=b"{}")
+
+        cfg = AgentGuardConfig(
+            base_url=_BASE_URL,
+            agent_id=_AGENT_ID,
+            api_key=_API_KEY,
+            retry_backoff_seconds=0.0,
+        )
+        req = GatewayRequest(
+            agent_id=_AGENT_ID,
+            request_id="req_sync_1",
+            tool="payment",
+            action="execute",
+            resource="order_sync",
+            parameters={"amount_minor": 250000, "currency": "INR"},
+            idempotency_key="idem_sync_1",
+        )
+        with AgentGuard(cfg, transport=httpx.MockTransport(_handler)) as ag:
+            r1 = ag.gateway_execute(req)
+            assert r1.decision == "REQUIRE_APPROVAL"
+            appr = ag.get_approval("appr_sync_1")
+            assert appr.status == "GRANTED"
+            continued = req.for_approval_continuation("appr_sync_1")
+            r2 = ag.gateway_execute(continued)
+            assert r2.decision == "ALLOW"
+            assert r2.transaction_id == "txn_sync_1"
+
+        assert captured[0]["idempotency_key"] == captured[1]["idempotency_key"]
+        assert captured[0]["request_id"] == captured[1]["request_id"]
+        assert "approval_id" not in captured[0]
+        assert captured[1]["approval_id"] == "appr_sync_1"
+
+    @pytest.mark.asyncio
+    async def test_gateway_execute_strict_raises_on_deny_and_require_approval(self):
+        from sdk import ApprovalRequiredError, AsyncAgentGuard, PolicyDeniedError
+
+        t = (
+            _MockTransportBuilder()
+            .add(200, _make_token_resp())
+            .add(200, _make_gw_resp("DENY", executed=False))
+            .add(200, _make_gw_resp("REQUIRE_APPROVAL", executed=False, approval_id="appr_s"))
+            .build()
+        )
+        req = GatewayRequest(
+            agent_id=_AGENT_ID,
+            request_id="req_strict",
+            tool="product_search",
+            action="query",
+            idempotency_key="idem_strict",
+        )
+        async with AsyncAgentGuard(
+            base_url=_BASE_URL, agent_id=_AGENT_ID, api_key=_API_KEY, transport=t
+        ) as ag:
+            with pytest.raises(PolicyDeniedError):
+                await ag.gateway_execute_strict(req)
+            with pytest.raises(ApprovalRequiredError) as exc_info:
+                await ag.gateway_execute_strict(req)
+            assert exc_info.value.approval_id == "appr_s"
+
+    @pytest.mark.asyncio
+    async def test_protocol_error_on_unknown_decision_or_malformed_body(self):
+        from sdk import AsyncAgentGuard, ProtocolError
+
+        bad_gw = _make_gw_resp("ALLOW")
+        bad_gw["decision"] = "MAYBE"
+        t = (
+            _MockTransportBuilder()
+            .add(200, _make_token_resp())
+            .add(200, bad_gw)
+            .add(200, {"unexpected": "shape"})
+            .build()
+        )
+        req = GatewayRequest(
+            agent_id=_AGENT_ID,
+            request_id="req_proto",
+            tool="product_search",
+            action="query",
+            idempotency_key="idem_proto",
+        )
+        async with AsyncAgentGuard(
+            base_url=_BASE_URL, agent_id=_AGENT_ID, api_key=_API_KEY, transport=t
+        ) as ag:
+            with pytest.raises(ProtocolError):
+                await ag.gateway_execute(req)
+            with pytest.raises(ProtocolError):
+                await ag.get_approval("appr_bad")
+
+    @pytest.mark.asyncio
+    async def test_bounded_retry_on_token_and_approval_never_on_gateway(self):
+        from sdk import AgentGuardConfig, AsyncAgentGuard, ServerError
+
+        calls: list[str] = []
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            calls.append(req.url.path)
+            if req.url.path == "/auth/token":
+                if calls.count("/auth/token") == 1:
+                    return httpx.Response(503, content=b'{"error":"unavailable"}')
+                return httpx.Response(
+                    200,
+                    content=json.dumps(_make_token_resp()).encode(),
+                    headers={"content-type": "application/json"},
+                )
+            if req.url.path == "/approvals/appr_retry":
+                if calls.count("/approvals/appr_retry") == 1:
+                    raise httpx.ConnectError("transient", request=req)
+                return httpx.Response(
+                    200,
+                    content=json.dumps(_make_approval("GRANTED")).encode(),
+                    headers={"content-type": "application/json"},
+                )
+            if req.url.path == "/gateway/execute":
+                return httpx.Response(503, content=b'{"error":"dep_down"}')
+            return httpx.Response(404, content=b"{}")
+
+        cfg = AgentGuardConfig(
+            base_url=_BASE_URL,
+            agent_id=_AGENT_ID,
+            api_key=_API_KEY,
+            max_retries=1,
+            retry_backoff_seconds=0.0,
+        )
+        req = GatewayRequest(
+            agent_id=_AGENT_ID,
+            request_id="req_no_retry",
+            tool="product_search",
+            action="query",
+            idempotency_key="idem_no_retry",
+        )
+        async with AsyncAgentGuard(cfg, transport=httpx.MockTransport(_handler)) as ag:
+            appr = await ag.get_approval("appr_retry")
+            assert appr.status == "GRANTED"
+            with pytest.raises(ServerError):
+                await ag.gateway_execute(req)
+
+        assert calls.count("/auth/token") == 2
+        assert calls.count("/approvals/appr_retry") == 2
+        assert calls.count("/gateway/execute") == 1
+
+    @pytest.mark.asyncio
+    async def test_403_forbidden_and_422_validation_mapped(self):
+        from sdk import AsyncAgentGuard, ForbiddenError, RequestValidationError
+
+        t = (
+            _MockTransportBuilder()
+            .add(200, _make_token_resp())
+            .add(403, {"error": "agent_token_not_allowed"})
+            .add(422, {"error": "validation_error"})
+            .build()
+        )
+        req = GatewayRequest(
+            agent_id=_AGENT_ID,
+            request_id="req_err",
+            tool="product_search",
+            action="query",
+            idempotency_key="idem_err",
+        )
+        async with AsyncAgentGuard(
+            base_url=_BASE_URL, agent_id=_AGENT_ID, api_key=_API_KEY, transport=t
+        ) as ag:
+            with pytest.raises(ForbiddenError):
+                await ag.gateway_execute(req)
+            with pytest.raises(RequestValidationError):
+                await ag.gateway_execute(req)
+
+    def test_payment_rejects_boolean_amount_minor(self):
+        from pydantic import ValidationError as PydanticValidationError
+
+        with pytest.raises(PydanticValidationError):
+            GatewayRequest(
+                agent_id=_AGENT_ID,
+                request_id="req_bool",
+                tool="payment",
+                action="execute",
+                parameters={"amount_minor": True, "currency": "INR"},
+                idempotency_key="idem_bool",
+            )

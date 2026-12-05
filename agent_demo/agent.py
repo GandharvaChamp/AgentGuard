@@ -113,8 +113,10 @@ class ProcurementState(TypedDict):
 
     # --- Confirmation ---
     user_confirmed: bool              # True only after explicit "yes"
+    workflow_cancelled: bool          # True once the user declined; terminal
 
     # --- Payment ---
+    request_id: str | None           # generated once; reused on continuation
     idempotency_key: str | None       # generated once; reused on continuation
     payment_request: dict | None      # serialised GatewayRequest dict
 
@@ -142,6 +144,8 @@ def _initial_state(user_request: str) -> ProcurementState:
         ranked_products=[],
         selected_product=None,
         user_confirmed=False,
+        workflow_cancelled=False,
+        request_id=None,
         idempotency_key=None,
         payment_request=None,
         gateway_decision=None,
@@ -165,6 +169,33 @@ class RequirementsExtraction(BaseModel):
     budget_inr: float | None = None   # budget in full rupees (LLM works in rupees)
     requirements: list[str] = Field(default_factory=list)
     category: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# Safe category handling
+# ---------------------------------------------------------------------------
+
+_ALLOWED_CATEGORY_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-")
+_MAX_CATEGORY_LEN = 40
+
+
+def _sanitize_category(raw: str | None) -> str | None:
+    """Normalise and validate an LLM-provided category.
+
+    Accepts only a short lowercase slug of [a-z0-9-]. Anything else (empty,
+    oversized, unexpected characters) is treated as 'no category' rather than
+    being passed to the catalogue search unchecked.
+    """
+    if not raw:
+        return None
+    category = str(raw).strip().lower()
+    if (
+        not category
+        or len(category) > _MAX_CATEGORY_LEN
+        or not set(category) <= _ALLOWED_CATEGORY_CHARS
+    ):
+        return None
+    return category
 
 
 # ---------------------------------------------------------------------------
@@ -229,9 +260,18 @@ class ProcurementAgent:
                 if raw.startswith("json"):
                     raw = raw[4:]
             extracted = RequirementsExtraction.model_validate_json(raw)
-        except Exception as exc:
-            logger.warning("LLM extraction failed: %s", exc)
-            return {"error": f"Could not extract requirements: {exc}"}
+        except Exception:
+            # Log the full exception internally (logging is local), but never
+            # echo raw provider/exception text into workflow state — it may
+            # contain request details or credential fragments.
+            logger.warning("LLM requirements extraction failed", exc_info=True)
+            return {
+                "error": (
+                    "Could not extract requirements from your request. "
+                    "Please rephrase it with a clear budget "
+                    "(for example, 'under ₹60,000')."
+                )
+            }
 
         # Convert INR to paise (integer)
         budget_minor: int | None = None
@@ -266,14 +306,9 @@ class ProcurementAgent:
     def _node_search(self, state: ProcurementState) -> dict:
         """Step 4: Filter the catalogue for in-stock, eligible products."""
         budget = state["budget_minor"]
-        # Use the LLM-extracted category directly; fall back to keyword scan if absent.
-        category: str | None = state.get("category")
-        if not category:
-            common_categories = ["laptop", "phone", "tablet", "monitor", "keyboard"]
-            for req in state.get("requirements", []):
-                if req.lower() in common_categories:
-                    category = req.lower()
-                    break
+        # Structured category only — no inference from free-text requirements.
+        # An invalid or absent category simply means no category filter.
+        category = _sanitize_category(state.get("category"))
 
         products = search_products(
             self._catalogue,
@@ -382,20 +417,24 @@ class ProcurementAgent:
         """
         Step 9: Build the GatewayRequest for payment.
 
-        Generates a fresh idempotency_key on the first call.
-        On approval continuation, the existing idempotency_key is preserved.
-        amount_minor is always an integer.
+        First call: generate a fresh request_id and idempotency_key.
+        Approval continuation: reuse the ORIGINAL request_id, idempotency_key
+        and payload, adding only the approval_id reference. No new payment
+        request is ever created on continuation (contract: continuation must
+        reuse the exact original request).
         """
         p = state["selected_product"]
         price_minor: int = int(p["price_minor"])  # already int; explicit cast
 
-        # Reuse existing idempotency_key on continuation; generate fresh on first call.
+        # Reuse the original request_id / idempotency_key on continuation;
+        # generate fresh ones only on the first attempt.
+        req_id = state.get("request_id") or f"req-{uuid.uuid4()}"
         idem_key = state.get("idempotency_key") or f"pay-{uuid.uuid4()}"
 
         # Build and validate via Pydantic (rejects floats)
         req = GatewayRequest(
             agent_id=self._agent_id,
-            request_id=f"req-{uuid.uuid4()}",
+            request_id=req_id,
             tool="payment",
             action="execute",
             resource=f"order-{p['sku']}",
@@ -405,6 +444,7 @@ class ProcurementAgent:
         )
 
         return {
+            "request_id": req_id,
             "idempotency_key": idem_key,
             "payment_request": req.model_dump(mode="json"),
         }
@@ -425,9 +465,31 @@ class ProcurementAgent:
         try:
             resp: GatewayResponse = await self._client.gateway_execute(req)
         except AgentGuardError as exc:
-            return {"error": f"Gateway error (fail-closed): {exc}"}
+            # Fail closed. The exception text may quote the gateway response;
+            # keep it out of workflow state and log only the class name.
+            logger.error(
+                "Gateway error during payment execution: %s", type(exc).__name__
+            )
+            return {
+                "error": (
+                    "Gateway rejected or failed the payment request. "
+                    "Payment was NOT executed. Do not retry without checking "
+                    "the order status first."
+                )
+            }
+        except Exception:
+            # Unexpected failure (validation, transport, bug). Status unknown;
+            # fail closed and never report success or auto-retry.
+            logger.exception("Unexpected error during payment execution")
+            return {
+                "error": (
+                    "Unexpected error during payment execution. Payment status "
+                    "is uncertain; nothing is reported as success. Do not retry "
+                    "without checking the order status first."
+                )
+            }
 
-        # Store decision fields from the API response
+        # Store decision fields from the API response only
         return {
             "gateway_decision": resp.decision,  # from gateway only
             "gateway_executed": resp.executed,
@@ -639,6 +701,14 @@ class ProcurementAgent:
         """
         Resume the workflow after the user has confirmed (or declined) the purchase.
 
+        A declined confirmation is persisted as a TERMINAL workflow state
+        (workflow_cancelled=True); no later retry on the same thread can
+        proceed to payment.
+
+        Confirmation is accepted ONLY when the workflow is genuinely paused
+        awaiting user confirmation: no gateway decision yet, no payment request
+        built, no prior confirmation, and not cancelled.
+
         Parameters
         ----------
         thread_id:
@@ -647,31 +717,54 @@ class ProcurementAgent:
             True if the user said yes; False to cancel.
 
         Returns the final result string.
-
-        Raises ValueError if the workflow is in a terminal state (already
-        completed, denied, or errored) or if confirmation was already given.
         """
         config = {"configurable": {"thread_id": thread_id}}
 
         if not confirmed:
+            # Persist cancellation as a terminal state so any later retry on
+            # this thread is rejected by the guards below.
+            await self._graph.aupdate_state(
+                config,
+                {"workflow_cancelled": True, "user_confirmed": False},
+                as_node="request_confirmation",
+            )
             return "Purchase cancelled by user."
 
-        # Read current checkpoint state to enforce safeguards.
+        # --- Workflow guards: accept only when genuinely awaiting confirmation ---
         checkpoint = await self._graph.aget_state(config)
-        if checkpoint and checkpoint.values:
-            cv = checkpoint.values
-            # Guard: already confirmed — prevent duplicate payment submission.
-            if cv.get("user_confirmed"):
-                return (
-                    "❌ Confirmation has already been given for this workflow. "
-                    "No duplicate payment will be submitted."
-                )
-            # Guard: workflow reached a terminal decision — DENY or completed ALLOW.
+        if not checkpoint or not checkpoint.values:
+            return "❌ No active workflow found for this thread. Start a new run first."
+
+        cv = checkpoint.values
+
+        if cv.get("workflow_cancelled"):
+            return (
+                "❌ This purchase was cancelled by the user. "
+                "It cannot be re-confirmed on this thread."
+            )
+
+        awaiting_confirmation = (
+            cv.get("gateway_decision") is None
+            and cv.get("payment_request") is None
+            and not cv.get("user_confirmed")
+            and cv.get("approval_id") is None
+        )
+        if not awaiting_confirmation:
+            # Distinguish the common terminal cases for a clearer message.
             decision = cv.get("gateway_decision")
             if decision == "DENY":
                 return "❌ This payment was already denied. No further action is possible."
-            if decision == "ALLOW" and cv.get("gateway_executed"):
+            if decision == "REQUIRE_APPROVAL":
+                return (
+                    "❌ This workflow is awaiting approval, not user confirmation. "
+                    "Use resume_after_approval()."
+                )
+            if decision == "ALLOW":
                 return "❌ Payment has already been completed for this workflow."
+            return (
+                "❌ This workflow is not awaiting user confirmation. "
+                "No payment will be submitted."
+            )
 
         # Update state with user_confirmed=True, then resume from request_confirmation.
         await self._graph.aupdate_state(
@@ -688,13 +781,18 @@ class ProcurementAgent:
         """
         Resume the workflow after a human has granted approval.
 
-        Before resuming, verifies the approval via SDK get_approval():
-          - approval_id must match what the gateway stored in state.
-          - status must be GRANTED; any other status fails closed.
+        Fail-closed checks before any payment is executed:
+          1. A valid checkpoint must exist for the thread.
+          2. The workflow must be genuinely paused awaiting approval
+             (gateway_decision == REQUIRE_APPROVAL with a stored approval_id).
+          3. The supplied approval_id must exactly match the stored one.
+          4. The approval, retrieved via SDK get_approval(), must be GRANTED.
+          5. The approval must belong to this agent and match the original
+             payment request (tool, action, idempotency_key, amount) wherever
+             the SDK Approval fields support the comparison.
 
-        The original idempotency_key and payment payload are preserved.
-        approval_id comes from the caller (which stored it from the gateway
-        REQUIRE_APPROVAL response); it must NOT be generated by the LLM.
+        The original request_id, payment payload and idempotency_key are
+        preserved; only the approval reference is added.
 
         Parameters
         ----------
@@ -705,22 +803,53 @@ class ProcurementAgent:
         """
         config = {"configurable": {"thread_id": thread_id}}
 
-        # --- Issue 2: Approval verification ---
-        # Read current checkpoint to confirm the stored approval_id matches.
+        # --- Guard: valid checkpoint must exist ---
         checkpoint = await self._graph.aget_state(config)
-        if checkpoint and checkpoint.values:
-            stored_id = checkpoint.values.get("approval_id")
-            if stored_id and stored_id != approval_id:
-                return (
-                    f"❌ Approval ID mismatch: supplied {approval_id!r} does not match "
-                    f"the stored approval {stored_id!r}. Payment not executed."
-                )
+        if not checkpoint or not checkpoint.values:
+            return (
+                "❌ No active workflow found for this thread. Payment not executed."
+            )
+        cv = checkpoint.values
 
-        # Retrieve and verify the approval status via the SDK.
+        # --- Guard: cancellation is terminal ---
+        if cv.get("workflow_cancelled"):
+            return (
+                "❌ This purchase was cancelled by the user. "
+                "Payment not executed."
+            )
+
+        # --- Guard: genuinely paused awaiting approval ---
+        decision = cv.get("gateway_decision")
+        stored_approval_id = cv.get("approval_id")
+        if decision != "REQUIRE_APPROVAL" or not stored_approval_id:
+            if decision == "DENY":
+                return "❌ This payment was already denied. Payment not executed."
+            if decision == "ALLOW":
+                return "❌ Payment has already been completed for this workflow."
+            return (
+                "❌ This workflow is not paused awaiting approval. "
+                "Payment not executed."
+            )
+
+        # --- Guard: supplied approval_id must exactly match the stored one ---
+        if stored_approval_id != approval_id:
+            return (
+                f"❌ Approval ID mismatch: supplied {approval_id!r} does not match "
+                f"the stored approval {stored_approval_id!r}. Payment not executed."
+            )
+
+        # --- Retrieve and verify the approval via the SDK ---
         try:
             approval = await self._client.get_approval(approval_id)
         except AgentGuardError as exc:
-            return f"❌ Could not retrieve approval {approval_id!r}: {exc}. Payment not executed."
+            # Never echo the raw exception; it may quote gateway response text.
+            logger.error(
+                "Approval retrieval failed: %s", type(exc).__name__
+            )
+            return (
+                f"❌ Could not verify approval {approval_id!r} "
+                f"({type(exc).__name__}). Payment not executed."
+            )
 
         if approval.status != "GRANTED":
             return (
@@ -728,10 +857,33 @@ class ProcurementAgent:
                 f"(status: {approval.status}). Payment not executed."
             )
 
-        # --- Issue 1: Approval resume transition ---
-        # Patch as_node="request_confirmation" so LangGraph re-runs prepare_payment
-        # (which picks up approval_id and rebuilds the GatewayRequest) before
-        # execute_payment. Patching as_node="prepare_payment" would skip that node.
+        # --- Ownership and payment-detail verification (where SDK supports it) ---
+        if approval.agent_id != self._agent_id:
+            return (
+                "❌ Approval does not belong to this agent. Payment not executed."
+            )
+
+        payment_request = cv.get("payment_request") or {}
+        if approval.tool != payment_request.get("tool", "payment"):
+            return "❌ Approval tool does not match the original payment request."
+        if approval.action != payment_request.get("action", "execute"):
+            return "❌ Approval action does not match the original payment request."
+        if approval.idempotency_key != cv.get("idempotency_key"):
+            return (
+                "❌ Approval idempotency_key does not match the original "
+                "payment request. Payment not executed."
+            )
+        approved_amount = approval.amount_minor
+        original_amount = (payment_request.get("parameters") or {}).get("amount_minor")
+        if approved_amount is not None and original_amount is not None:
+            if approved_amount != original_amount:
+                return (
+                    "❌ Approved amount does not match the original payment "
+                    "request. Payment not executed."
+                )
+
+        # --- Resume: re-run prepare_payment, which reuses the ORIGINAL
+        # request_id, payload and idempotency_key and adds only approval_id.
         await self._graph.aupdate_state(
             config,
             {"approval_id": approval_id, "user_confirmed": True},

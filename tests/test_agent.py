@@ -125,21 +125,24 @@ def _make_approval_resp(
     approval_id: str = "appr_001",
     status: str = "GRANTED",
     agent_id: str = _AGENT_ID,
+    idempotency_key: str = "pay-test-idem",
+    request_id: str = "req_001",
+    amount_minor: int = 5999900,
 ) -> dict:
     """Minimal Approval object matching the OpenAPI schema."""
     return {
         "approval_id": approval_id,
-        "request_id": "req_001",
+        "request_id": request_id,
         "agent_id": agent_id,
         "tool": "payment",
         "action": "execute",
         "resource": "order-LAP-001",
-        "parameters": {"amount_minor": 5999900, "currency": "INR"},
+        "parameters": {"amount_minor": amount_minor, "currency": "INR"},
         "payload_hash": "abc123def456",
         "policy_id": "pol_001",
         "policy_version": 1,
-        "idempotency_key": "pay-test-idem",
-        "amount_minor": 5999900,
+        "idempotency_key": idempotency_key,
+        "amount_minor": amount_minor,
         "currency": "INR",
         "description": "Pay INR 59,999.00",
         "status": status,
@@ -337,18 +340,49 @@ class TestRequireApprovalPath:
 
     @pytest.mark.asyncio
     async def test_approval_resume_completes_payment(self):
-        t = (
-            _MockTransportBuilder()
-            .add(200, _make_token_resp())
-            # First gateway call → REQUIRE_APPROVAL
-            .add(200, _make_gw_resp("REQUIRE_APPROVAL", executed=False, approval_id="appr_002"))
-            # get_approval() verification call → GRANTED
-            .add(200, _make_approval_resp(approval_id="appr_002", status="GRANTED"))
-            # Second gateway call (after approval) → ALLOW
-            .add(200, _make_gw_resp("ALLOW", executed=True, transaction_id="txn_approved"))
-            .build()
-        )
-        client = _make_client(t)
+        captured: list[dict] = []
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            if req.url.path == "/auth/token":
+                return httpx.Response(
+                    200,
+                    content=json.dumps(_make_token_resp()).encode(),
+                    headers={"content-type": "application/json"},
+                )
+            if req.url.path == "/gateway/execute":
+                body = json.loads(req.content)
+                captured.append(body)
+                if len(captured) == 1:
+                    resp_body = _make_gw_resp(
+                        "REQUIRE_APPROVAL", executed=False, approval_id="appr_002"
+                    )
+                else:
+                    resp_body = _make_gw_resp(
+                        "ALLOW", executed=True, transaction_id="txn_approved"
+                    )
+                return httpx.Response(
+                    200,
+                    content=json.dumps(resp_body).encode(),
+                    headers={"content-type": "application/json"},
+                )
+            if req.url.path == "/approvals/appr_002":
+                first = captured[0]
+                return httpx.Response(
+                    200,
+                    content=json.dumps(
+                        _make_approval_resp(
+                            approval_id="appr_002",
+                            status="GRANTED",
+                            idempotency_key=first["idempotency_key"],
+                            request_id=first["request_id"],
+                            amount_minor=first["parameters"]["amount_minor"],
+                        )
+                    ).encode(),
+                    headers={"content-type": "application/json"},
+                )
+            return httpx.Response(404, content=b"{}", headers={"content-type": "application/json"})
+
+        client = _make_client(httpx.MockTransport(_handler))
         llm = _make_llm_mock(budget_inr=70000, requirements=["16gb ram"])
         agent = ProcurementAgent(client=client, agent_id=_AGENT_ID, llm=llm)
 
@@ -396,10 +430,17 @@ class TestRequireApprovalPath:
                     headers={"content-type": "application/json"},
                 )
             if path == "/approvals/appr_idem":
+                first = captured_requests[0]
                 return httpx.Response(
                     200,
                     content=json.dumps(
-                        _make_approval_resp(approval_id="appr_idem", status="GRANTED")
+                        _make_approval_resp(
+                            approval_id="appr_idem",
+                            status="GRANTED",
+                            idempotency_key=first["idempotency_key"],
+                            request_id=first["request_id"],
+                            amount_minor=first["parameters"]["amount_minor"],
+                        )
                     ).encode(),
                     headers={"content-type": "application/json"},
                 )
@@ -533,10 +574,17 @@ class TestApprovalResumeTransition:
                     headers={"content-type": "application/json"},
                 )
             if "/approvals/" in req.url.path:
+                first = captured[0]
                 return httpx.Response(
                     200,
                     content=json.dumps(
-                        _make_approval_resp(approval_id="appr_trans", status="GRANTED")
+                        _make_approval_resp(
+                            approval_id="appr_trans",
+                            status="GRANTED",
+                            idempotency_key=first["idempotency_key"],
+                            request_id=first["request_id"],
+                            amount_minor=first["parameters"]["amount_minor"],
+                        )
                     ).encode(),
                     headers={"content-type": "application/json"},
                 )
