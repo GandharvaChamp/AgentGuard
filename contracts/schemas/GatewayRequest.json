@@ -1,0 +1,103 @@
+{
+  "properties": {
+    "action": {
+      "title": "Action",
+      "type": "string"
+    },
+    "agent_id": {
+      "title": "Agent Id",
+      "type": "string"
+    },
+    "approval_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Only for continuation of the exact approved request.",
+      "title": "Approval Id"
+    },
+    "idempotency_key": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "parameters": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Tool-specific. For tool=payment, requires amount_minor (integer >= 1) and currency (INR).",
+      "title": "Parameters"
+    },
+    "parent_request_id": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional request_id of the request that led to this one. Correlation only.",
+      "title": "Parent Request Id"
+    },
+    "request_id": {
+      "description": "Client-generated correlation ID.",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "resource": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Resource"
+    },
+    "tool": {
+      "title": "Tool",
+      "type": "string"
+    },
+    "workflow_id": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional correlation id for a multi-step run (for example a LangGraph execution). Never affects policy, hashing or idempotency.",
+      "title": "Workflow Id"
+    }
+  },
+  "required": [
+    "agent_id",
+    "request_id",
+    "tool",
+    "action",
+    "idempotency_key"
+  ],
+  "title": "GatewayRequest",
+  "type": "object"
+}

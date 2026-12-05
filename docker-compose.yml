@@ -1,0 +1,54 @@
+# docker compose up --build
+#   db       -> Postgres, healthchecked
+#   migrate  -> one-shot `alembic upgrade heads`, must finish before the backend starts
+#   backend  -> FastAPI on :8000 (Person A)
+#   prism    -> mock server generated from contracts/openapi.yaml on :4010 (for Person B until the backend is ready)
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: agentguard
+      POSTGRES_PASSWORD: agentguard
+      POSTGRES_DB: agentguard
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["alembic", "upgrade", "heads"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://agentguard:agentguard@db:5432/agentguard
+    depends_on:
+      db: { condition: service_healthy }
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports: ["8000:8000"]
+    env_file: [.env.example]
+    environment:
+      DATABASE_URL: postgresql+psycopg://agentguard:agentguard@db:5432/agentguard
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  prism:
+    image: stoplight/prism:4
+    command: ["mock", "-h", "0.0.0.0", "-p", "4010", "/contracts/openapi.yaml"]
+    ports: ["4010:4010"]
+    volumes: ["./contracts:/contracts:ro"]
+
+volumes:
+  pgdata:

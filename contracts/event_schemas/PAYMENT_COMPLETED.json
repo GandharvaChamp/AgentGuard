@@ -1,0 +1,73 @@
+{
+  "properties": {
+    "agent_id": {
+      "title": "Agent Id",
+      "type": "string"
+    },
+    "amount_minor": {
+      "title": "Amount Minor",
+      "type": "integer"
+    },
+    "currency": {
+      "title": "Currency",
+      "type": "string"
+    },
+    "event_type": {
+      "const": "PAYMENT_COMPLETED",
+      "default": "PAYMENT_COMPLETED",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "parent_request_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent Request Id"
+    },
+    "request_id": {
+      "title": "Request Id",
+      "type": "string"
+    },
+    "source": {
+      "default": "backend",
+      "title": "Source",
+      "type": "string"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "transaction_id": {
+      "title": "Transaction Id",
+      "type": "string"
+    },
+    "workflow_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Workflow Id"
+    }
+  },
+  "required": [
+    "request_id",
+    "agent_id",
+    "transaction_id",
+    "amount_minor",
+    "currency"
+  ],
+  "title": "PaymentCompleted",
+  "type": "object"
+}

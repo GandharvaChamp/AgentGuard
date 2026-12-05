@@ -1,0 +1,1243 @@
+{
+  "$defs": {
+    "AgentAuthFailed": {
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent Id"
+        },
+        "event_type": {
+          "const": "AGENT_AUTH_FAILED",
+          "default": "AGENT_AUTH_FAILED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "reason": {
+          "enum": [
+            "invalid_credentials",
+            "revoked",
+            "expired_token",
+            "agent_id_mismatch"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "AgentAuthFailed",
+      "type": "object"
+    },
+    "AgentAuthenticated": {
+      "properties": {
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "event_type": {
+          "const": "AGENT_AUTHENTICATED",
+          "default": "AGENT_AUTHENTICATED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "agent_id"
+      ],
+      "title": "AgentAuthenticated",
+      "type": "object"
+    },
+    "AgentRevoked": {
+      "properties": {
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "cascaded_to": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cascaded To",
+          "type": "array"
+        },
+        "event_type": {
+          "const": "AGENT_REVOKED",
+          "default": "AGENT_REVOKED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "agent_id"
+      ],
+      "title": "AgentRevoked",
+      "type": "object"
+    },
+    "ApprovalGranted": {
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent Id"
+        },
+        "approval_id": {
+          "title": "Approval Id",
+          "type": "string"
+        },
+        "decided_by": {
+          "title": "Decided By",
+          "type": "string"
+        },
+        "event_type": {
+          "const": "APPROVAL_GRANTED",
+          "default": "APPROVAL_GRANTED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "approval_id",
+        "decided_by"
+      ],
+      "title": "ApprovalGranted",
+      "type": "object"
+    },
+    "ApprovalRejected": {
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent Id"
+        },
+        "approval_id": {
+          "title": "Approval Id",
+          "type": "string"
+        },
+        "decided_by": {
+          "title": "Decided By",
+          "type": "string"
+        },
+        "event_type": {
+          "const": "APPROVAL_REJECTED",
+          "default": "APPROVAL_REJECTED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "approval_id",
+        "decided_by"
+      ],
+      "title": "ApprovalRejected",
+      "type": "object"
+    },
+    "ApprovalRequired": {
+      "properties": {
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "approval_id": {
+          "title": "Approval Id",
+          "type": "string"
+        },
+        "event_type": {
+          "const": "APPROVAL_REQUIRED",
+          "default": "APPROVAL_REQUIRED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "matched_rule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Matched Rule"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "policy_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Id"
+        },
+        "policy_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Version"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "resource": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "request_id",
+        "agent_id",
+        "tool",
+        "action",
+        "reason",
+        "approval_id"
+      ],
+      "title": "ApprovalRequired",
+      "type": "object"
+    },
+    "DelegationCreated": {
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent Id"
+        },
+        "child_agent_id": {
+          "title": "Child Agent Id",
+          "type": "string"
+        },
+        "delegation_id": {
+          "title": "Delegation Id",
+          "type": "string"
+        },
+        "event_type": {
+          "const": "DELEGATION_CREATED",
+          "default": "DELEGATION_CREATED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "parent_agent_id": {
+          "title": "Parent Agent Id",
+          "type": "string"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "delegation_id",
+        "parent_agent_id",
+        "child_agent_id"
+      ],
+      "title": "DelegationCreated",
+      "type": "object"
+    },
+    "PaymentBlocked": {
+      "properties": {
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "amount_minor": {
+          "title": "Amount Minor",
+          "type": "integer"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "event_type": {
+          "const": "PAYMENT_BLOCKED",
+          "default": "PAYMENT_BLOCKED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "reason": {
+          "enum": [
+            "over_limit",
+            "over_budget",
+            "approval_required",
+            "duplicate_ignored",
+            "policy_denied"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "request_id",
+        "agent_id",
+        "amount_minor",
+        "currency",
+        "reason"
+      ],
+      "title": "PaymentBlocked",
+      "type": "object"
+    },
+    "PaymentCompleted": {
+      "properties": {
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "amount_minor": {
+          "title": "Amount Minor",
+          "type": "integer"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "event_type": {
+          "const": "PAYMENT_COMPLETED",
+          "default": "PAYMENT_COMPLETED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "transaction_id": {
+          "title": "Transaction Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "request_id",
+        "agent_id",
+        "transaction_id",
+        "amount_minor",
+        "currency"
+      ],
+      "title": "PaymentCompleted",
+      "type": "object"
+    },
+    "PolicyAllowed": {
+      "properties": {
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "event_type": {
+          "const": "POLICY_ALLOWED",
+          "default": "POLICY_ALLOWED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "matched_rule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Matched Rule"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "policy_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Id"
+        },
+        "policy_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Version"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "resource": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "request_id",
+        "agent_id",
+        "tool",
+        "action",
+        "reason"
+      ],
+      "title": "PolicyAllowed",
+      "type": "object"
+    },
+    "PolicyDenied": {
+      "properties": {
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "event_type": {
+          "const": "POLICY_DENIED",
+          "default": "POLICY_DENIED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "matched_rule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Matched Rule"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "policy_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Id"
+        },
+        "policy_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Version"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "resource": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "request_id",
+        "agent_id",
+        "tool",
+        "action",
+        "reason"
+      ],
+      "title": "PolicyDenied",
+      "type": "object"
+    },
+    "SecurityTestFailed": {
+      "properties": {
+        "actual": {
+          "title": "Actual",
+          "type": "string"
+        },
+        "agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent Id"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "event_type": {
+          "const": "SECURITY_TEST_FAILED",
+          "default": "SECURITY_TEST_FAILED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "expected": {
+          "title": "Expected",
+          "type": "string"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "scenario_id": {
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "source": {
+          "default": "assurance",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "expected",
+        "actual"
+      ],
+      "title": "SecurityTestFailed",
+      "type": "object"
+    },
+    "ToolExecuted": {
+      "properties": {
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "event_type": {
+          "const": "TOOL_EXECUTED",
+          "default": "TOOL_EXECUTED",
+          "title": "Event Type",
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "success",
+            "error"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "parent_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Request Id"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "resource": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource"
+        },
+        "source": {
+          "default": "backend",
+          "title": "Source",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "required": [
+        "request_id",
+        "agent_id",
+        "tool",
+        "action",
+        "outcome"
+      ],
+      "title": "ToolExecuted",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "AGENT_AUTHENTICATED": "#/$defs/AgentAuthenticated",
+      "AGENT_AUTH_FAILED": "#/$defs/AgentAuthFailed",
+      "AGENT_REVOKED": "#/$defs/AgentRevoked",
+      "APPROVAL_GRANTED": "#/$defs/ApprovalGranted",
+      "APPROVAL_REJECTED": "#/$defs/ApprovalRejected",
+      "APPROVAL_REQUIRED": "#/$defs/ApprovalRequired",
+      "DELEGATION_CREATED": "#/$defs/DelegationCreated",
+      "PAYMENT_BLOCKED": "#/$defs/PaymentBlocked",
+      "PAYMENT_COMPLETED": "#/$defs/PaymentCompleted",
+      "POLICY_ALLOWED": "#/$defs/PolicyAllowed",
+      "POLICY_DENIED": "#/$defs/PolicyDenied",
+      "SECURITY_TEST_FAILED": "#/$defs/SecurityTestFailed",
+      "TOOL_EXECUTED": "#/$defs/ToolExecuted"
+    },
+    "propertyName": "event_type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/AgentAuthenticated"
+    },
+    {
+      "$ref": "#/$defs/AgentAuthFailed"
+    },
+    {
+      "$ref": "#/$defs/AgentRevoked"
+    },
+    {
+      "$ref": "#/$defs/DelegationCreated"
+    },
+    {
+      "$ref": "#/$defs/PolicyAllowed"
+    },
+    {
+      "$ref": "#/$defs/PolicyDenied"
+    },
+    {
+      "$ref": "#/$defs/ApprovalRequired"
+    },
+    {
+      "$ref": "#/$defs/ApprovalGranted"
+    },
+    {
+      "$ref": "#/$defs/ApprovalRejected"
+    },
+    {
+      "$ref": "#/$defs/ToolExecuted"
+    },
+    {
+      "$ref": "#/$defs/PaymentCompleted"
+    },
+    {
+      "$ref": "#/$defs/PaymentBlocked"
+    },
+    {
+      "$ref": "#/$defs/SecurityTestFailed"
+    }
+  ]
+}

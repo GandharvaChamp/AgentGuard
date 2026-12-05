@@ -1,0 +1,94 @@
+{
+  "$defs": {
+    "TransactionStatus": {
+      "enum": [
+        "COMPLETED",
+        "BLOCKED"
+      ],
+      "title": "TransactionStatus",
+      "type": "string"
+    }
+  },
+  "properties": {
+    "agent_id": {
+      "title": "Agent Id",
+      "type": "string"
+    },
+    "amount_minor": {
+      "title": "Amount Minor",
+      "type": "integer"
+    },
+    "approval_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Approval Id"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "currency": {
+      "title": "Currency",
+      "type": "string"
+    },
+    "failure_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Failure Reason"
+    },
+    "idempotency_key": {
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "request_id": {
+      "title": "Request Id",
+      "type": "string"
+    },
+    "resource": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Resource"
+    },
+    "status": {
+      "$ref": "#/$defs/TransactionStatus"
+    },
+    "transaction_id": {
+      "title": "Transaction Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "transaction_id",
+    "request_id",
+    "agent_id",
+    "amount_minor",
+    "currency",
+    "status",
+    "idempotency_key",
+    "created_at"
+  ],
+  "title": "Transaction",
+  "type": "object"
+}

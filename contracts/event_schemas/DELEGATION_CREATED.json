@@ -1,0 +1,87 @@
+{
+  "properties": {
+    "agent_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Agent Id"
+    },
+    "child_agent_id": {
+      "title": "Child Agent Id",
+      "type": "string"
+    },
+    "delegation_id": {
+      "title": "Delegation Id",
+      "type": "string"
+    },
+    "event_type": {
+      "const": "DELEGATION_CREATED",
+      "default": "DELEGATION_CREATED",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "parent_agent_id": {
+      "title": "Parent Agent Id",
+      "type": "string"
+    },
+    "parent_request_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent Request Id"
+    },
+    "request_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Request Id"
+    },
+    "source": {
+      "default": "backend",
+      "title": "Source",
+      "type": "string"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "workflow_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Workflow Id"
+    }
+  },
+  "required": [
+    "delegation_id",
+    "parent_agent_id",
+    "child_agent_id"
+  ],
+  "title": "DelegationCreated",
+  "type": "object"
+}
