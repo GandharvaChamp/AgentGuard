@@ -75,7 +75,7 @@ logger = logging.getLogger(__name__)
 # API key is loaded from .env by load_dotenv(); it never enters graph state,
 # log output, or LLM prompts.
 
-_GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+_GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 
 
 def _build_llm() -> ChatGroq:

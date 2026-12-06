@@ -7,25 +7,36 @@ Public API is re-exported from assurance.assurance — import either way:
     from assurance.assurance import AssuranceRunner
 """
 
-from assurance.assurance import (  # noqa: F401
-    AssuranceRunner,
-    EvaluationResult,
-    EvidenceCollector,
-    GenerationResult,
-    Observation,
-    Scenario,
-    ScenarioRegistry,
-    build_builtin_scenarios,
-    builtin_scenarios,
-    compute_run_status,
-    evaluate,
-    generate_scenarios,
-    render_evidence_summary,
-    render_report,
-    run_assurance_suite,
-    sanitize,
-    sanitize_and_bound,
-)
+try:
+    from assurance.assurance import (  # noqa: F401
+        AssuranceRunner,
+        EvaluationResult,
+        EvidenceCollector,
+        GenerationResult,
+        Observation,
+        Scenario,
+        ScenarioRegistry,
+        build_builtin_scenarios,
+        builtin_scenarios,
+        compute_run_status,
+        evaluate,
+        generate_scenarios,
+        render_evidence_summary,
+        render_report,
+        run_assurance_suite,
+        sanitize,
+        sanitize_and_bound,
+    )
+except ModuleNotFoundError as exc:
+    # Allow lightweight backend containers (which mount assurance.api without
+    # agent_demo / langgraph dependencies) to import assurance.* submodules.
+    if exc.name not in {
+        "agent_demo",
+        "langgraph",
+        "langchain_core",
+        "langchain_groq",
+    }:
+        raise
 
 from assurance.schemas import (  # noqa: F401
     AssuranceReport,
